@@ -1,5 +1,9 @@
 {
   "redirects": [
     { "source": "/", "destination": "/call-new", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/metrics", "destination": "/api/gtg?__gtg_path=" },
+    { "source": "/metrics/:path*", "destination": "/api/gtg?__gtg_path=:path*" }
   ]
 }
