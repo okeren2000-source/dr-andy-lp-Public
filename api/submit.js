@@ -4,7 +4,10 @@ const ALLOWED_ORIGINS = [
   'https://dr-andy-lp-public.vercel.app',
 ];
 
-const ZAPIER_URL = 'https://hooks.zapier.com/hooks/catch/1070512/ssbflj/';
+// Set in Vercel project env vars. Never commit the webhook URL: this repo is public.
+const ZAPIER_URL = process.env.ZAPIER_WEBHOOK_URL;
+// Optional shared secret, sent to Zapier as `lead_secret`; the Zap's Filter step should require it.
+const LEAD_SECRET = process.env.LEAD_SECRET;
 const RECAPTCHA_VERIFY_URL = 'https://www.google.com/recaptcha/api/siteverify';
 const RECAPTCHA_SCORE_THRESHOLD = 0.5;
 
@@ -56,14 +59,25 @@ export default async function handler(req, res) {
   }
   body = body || {};
 
-  const { recaptcha_token, hp_field, ...zapierPayload } = body;
+  const { recaptcha_token, hp_field, lead_secret: _ignored, ...zapierPayload } = body;
 
   if (hp_field) {
     return res.status(403).json({ ok: false, error: 'Forbidden' });
   }
 
-  if (zapierPayload.full_name && /\d/.test(zapierPayload.full_name)) {
+  const name = String(zapierPayload.full_name || '').trim();
+  const phone = String(zapierPayload.phone_number || '').trim();
+  const interest = String(zapierPayload.interest || '').trim();
+
+  // Mirror the client-side rules so empty or malformed leads never reach Zapier.
+  if (/\d/.test(name) || name.split(/\s+/).filter(w => w.length >= 2).length < 2) {
     return res.status(422).json({ ok: false, error: 'Invalid name' });
+  }
+  if (!/^0\d{9}$/.test(phone)) {
+    return res.status(422).json({ ok: false, error: 'Invalid phone' });
+  }
+  if (!interest) {
+    return res.status(422).json({ ok: false, error: 'Missing interest' });
   }
 
   const clientIp = req.headers['x-forwarded-for']?.split(',')[0].trim() || '';
@@ -71,6 +85,13 @@ export default async function handler(req, res) {
   if (!isHuman) {
     return res.status(403).json({ ok: false, error: 'reCAPTCHA failed' });
   }
+
+  if (!ZAPIER_URL) {
+    console.error('ZAPIER_WEBHOOK_URL is not set');
+    return res.status(500).json({ ok: false, error: 'Server misconfigured' });
+  }
+
+  if (LEAD_SECRET) zapierPayload.lead_secret = LEAD_SECRET;
 
   const zapierRes = await fetch(ZAPIER_URL, {
     method: 'POST',
