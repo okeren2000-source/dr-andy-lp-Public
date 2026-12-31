@@ -989,6 +989,7 @@ document.addEventListener('keydown', function(e) {
         clear();
         if (!selectInp.value) { wrapper.querySelector('.err-interest').style.display = 'block'; return; }
         const btnFinal = wrapper.querySelector('.andy-final-action');
+        const finalText = btnFinal.innerText;
         btnFinal.disabled = true; btnFinal.innerText = 'מאמת ושולח...';
         let recaptchaToken = "";
         try {
@@ -1003,16 +1004,19 @@ document.addEventListener('keydown', function(e) {
         try { const r = await fetch('https://api.ipify.org?format=json'); const d = await r.json(); userIP = d.ip; } catch(e) {}
         const eventID = generateEventID();
         const currentFbclid = fbclidField.value || getParam('fbclid');
-        const timestamp = Math.floor(Date.now() / 1000);
+        const timestamp = Date.now();
+        const fbpMatch = document.cookie.match(/(?:^|; )_fbp=([^;]+)/);
         const formData = {
           full_name: nameInp.value, phone_number: phoneInp.value, interest: selectInp.value,
           brand: "Dr Andy", event_id: eventID, user_agent: navigator.userAgent, user_ip: userIP,
           fbclid: currentFbclid, fbc: currentFbclid ? `fb.1.${timestamp}.${currentFbclid}` : "",
+          fbp: fbpMatch ? decodeURIComponent(fbpMatch[1]) : "",
           utm_campaign: campField.value, utm_source: srcField.value, utm_medium: medField.value,
           gclid: gclidField.value || getParam('gclid'), page_url: window.location.href, recaptcha_token: recaptchaToken,
           hp_field: honey.value
         };
-        fetch(WEBHOOK_URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify(formData) }).then(() => {
+        fetch(WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(formData) }).then((r) => {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
           bumpSubmitCount();
           form.style.display = 'none'; wrapper.querySelector('.andy-thanks-msg').style.display = 'block';
           if (typeof gtag === 'function') {
@@ -1022,6 +1026,17 @@ document.addEventListener('keydown', function(e) {
             gtag('event', 'conversion', {'send_to': 'AW-949603285/dgZDCLCrzVwQ1ZfnxAM'});
           }
           if (typeof fbq === 'function') fbq('trackCustom', 'Track_Andy', {content_name: formData.interest}, {eventID: eventID});
+        }).catch(() => {
+          if (form.style.display === 'none') return;
+          btnFinal.disabled = false; btnFinal.innerText = finalText;
+          let errSend = wrapper.querySelector('.err-send');
+          if (!errSend) {
+            errSend = document.createElement('div');
+            errSend.className = 'andy-error-inline err-send';
+            errSend.innerText = 'השליחה לא הושלמה. נסו שוב או התקשרו אלינו';
+            btnFinal.insertAdjacentElement('afterend', errSend);
+          }
+          errSend.style.display = 'block';
         });
       };
     });
