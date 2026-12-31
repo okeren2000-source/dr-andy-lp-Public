@@ -107,7 +107,11 @@ async function sendToMeta(lead) {
     access_token: token,
     ...(testCode ? { test_event_code: testCode } : {}),
   }, 8000);
-  if (!r.ok) throw new Error(`Meta HTTP ${r.status}`);
+  if (!r.ok) {
+    // Codes only: Meta's message text can repeat the token.
+    const { code, error_subcode: sub, type } = (await r.json().catch(() => ({}))).error || {};
+    throw new Error(`Meta HTTP ${r.status} code=${code} subcode=${sub} type=${type}`);
+  }
   return 'sent';
 }
 
