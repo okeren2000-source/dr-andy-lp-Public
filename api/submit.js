@@ -200,7 +200,8 @@ export default async function handler(req, res) {
   }
 
   const [meta, email] = await Promise.allSettled([
-    lead.channel === 'facebook' ? sendToMeta(lead) : 'skipped',
+    // Every lead, whatever its source: Meta also matches by phone, fbp and IP, and decides attribution.
+    sendToMeta(lead),
     crm.status === 'ok' ? sendEmail(lead) : true,
   ]);
   if (meta.status === 'rejected') console.error('meta', lead.eventId, meta.reason?.message);
