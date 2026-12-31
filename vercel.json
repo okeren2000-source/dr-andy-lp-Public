@@ -5,6 +5,6 @@
   "rewrites": [
     { "source": "/metrics", "destination": "/api/gtg?__gtg_path=" },
     { "source": "/metrics/", "destination": "/api/gtg?__gtg_path=" },
-    { "source": "/metrics/:path*", "destination": "/api/gtg?__gtg_path=:path*" }
+    { "source": "/metrics/:path(.*)", "destination": "/api/gtg?__gtg_path=:path" }
   ]
 }
