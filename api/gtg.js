@@ -21,6 +21,12 @@ const DROP_RESPONSE_HEADERS = new Set([
   'content-encoding', 'content-length', 'transfer-encoding', 'connection', 'set-cookie',
 ]);
 
+// The tag file is about 270 KB and the same for everyone in a country, so the CDN
+// keeps a copy for as long as Google lets a browser keep it. Everything else
+// under /metrics/ is a visitor's own measurement request and is never stored.
+const SCRIPT_PATH = 'gtag/js';
+const SCRIPT_CDN_SECONDS = 900;
+
 export default async function handler(request) {
   const incoming = new URL(request.url);
   const subPath = incoming.searchParams.get(PATH_PARAM) || '';
@@ -28,9 +34,13 @@ export default async function handler(request) {
   const query = incoming.searchParams.toString();
   const target = `${UPSTREAM}${MEASUREMENT_PATH}${subPath}${query ? `?${query}` : ''}`;
 
+  const isScript = request.method === 'GET' && subPath === SCRIPT_PATH;
+
   const headers = new Headers();
   for (const [name, value] of request.headers) {
     const n = name.toLowerCase();
+    // A shared copy must not be built from one visitor's cookies.
+    if (isScript && (n === 'cookie' || n === 'referer' || n === 'if-none-match' || n === 'if-modified-since')) continue;
     if (DROP_REQUEST_HEADERS.has(n) || n.startsWith('x-vercel-') || n.startsWith('x-forwarded-')) continue;
     headers.set(name, value);
   }
@@ -42,7 +52,7 @@ export default async function handler(request) {
   const country = request.headers.get('x-vercel-ip-country');
   const region = request.headers.get('x-vercel-ip-country-region');
   if (country) headers.set('X-Forwarded-Country', country);
-  if (region) headers.set('X-Forwarded-Region', region);
+  if (region && !isScript) headers.set('X-Forwarded-Region', region);
 
   const hasBody = !['GET', 'HEAD'].includes(request.method);
   const upstreamRes = await fetch(target, {
@@ -57,7 +67,13 @@ export default async function handler(request) {
     if (!DROP_RESPONSE_HEADERS.has(name.toLowerCase())) resHeaders.set(name, value);
   }
   const cookies = upstreamRes.headers.getSetCookie ? upstreamRes.headers.getSetCookie() : [];
-  for (const c of cookies) resHeaders.append('set-cookie', c);
+  const isJs = (upstreamRes.headers.get('content-type') || '').includes('javascript');
+  if (isScript && upstreamRes.status === 200 && isJs) {
+    resHeaders.set('Vercel-CDN-Cache-Control', `max-age=${SCRIPT_CDN_SECONDS}`);
+    resHeaders.set('Vary', 'Accept-Encoding, X-Vercel-IP-Country');
+  } else {
+    for (const c of cookies) resHeaders.append('set-cookie', c);
+  }
 
   return new Response(upstreamRes.body, {
     status: upstreamRes.status,
